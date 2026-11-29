@@ -32,6 +32,30 @@ def is_configuration_value(entity_id: str, name: str) -> bool:
     return bool(CONFIGURATION_WORDS & words or {"set", "point"} <= words or {"upper", "bound"} <= words or {"lower", "bound"} <= words)
 
 
+NONPHYSICAL_REASON = "derived, aggregate or configuration value; not an independent physical measurement"
+NONPHYSICAL_ROLES = {"derived", "conditional", "configuration", "aggregate"}
+NONPHYSICAL_FEATURES = {"tado_x_household_optimisation", "tado_x_device_offset_history",
+                        "tado_x_room_temperature_method", "tado_x_device_temperature_offset"}
+NONPHYSICAL_NAMES = (
+    "independent reference temperature", "temperature sensor spread", "temperature spread",
+    "temperature discrepancy", "temperature deficit", "temperature difference",
+    "temperature offset", "offset history", "heating target temperature history",
+    "high heating demand percentage", "heating demand above reference target percentage",
+    "flow adaptation enabled percentage", "optimised heating flow limit", "optimized heating flow limit",
+)
+
+
+def nonphysical_measurement(entity_id, name, attrs):
+    if not entity_id.startswith("sensor."):
+        return False
+    if (attrs.get("measurement_role") in NONPHYSICAL_ROLES
+            or attrs.get("feature") in NONPHYSICAL_FEATURES
+            or attrs.get("is_physical_measurement") is False):
+        return True
+    label = re.sub(r"[^a-z0-9]+", " ", f"{entity_id} {name}".casefold())
+    return any(part in label for part in NONPHYSICAL_NAMES)
+
+
 CO2_SAFETY = {"smoke", "carbon_monoxide", "gas", "heat"}
 VALID_PM_UNITS = {"µg/m³", "μg/m³", "ug/m3", "µg/m3", "ug/m³"}
 
@@ -70,6 +94,8 @@ def classify(entity_id: str, name: str, attributes: dict) -> tuple[str | None, s
         return "temperature", "climate current_temperature attribute"
     if not entity_id.startswith("sensor."):
         return None, "unsupported entity domain"
+    if nonphysical_measurement(entity_id, name, attributes):
+        return "temperature" if dclass == "temperature" or unit in {"°C", "°F"} else "diagnostic", NONPHYSICAL_REASON
     # Do not infer live environmental values from units/device_class alone.
     # Keep invalid candidates visible in the Sources tab with an explanation.
     if is_configuration_value(entity_id, name):
@@ -151,6 +177,13 @@ def room_for(hass, entity_id: str) -> str:
     return area.name if area else "Unassigned"
 
 
+def registry_category(hass, entity_id):
+    from homeassistant.helpers import entity_registry
+    entry = entity_registry.async_get(hass).async_get(entity_id)
+    category = getattr(entry, "entity_category", None)
+    return getattr(category, "value", category)
+
+
 def discover(hass, overrides: dict[str, dict], options: dict, now: float | None = None) -> list[Reading]:
     """Detect all plausible metrics; return included, excluded and review candidates."""
     if now is None:
@@ -168,6 +201,7 @@ def discover(hass, overrides: dict[str, dict], options: dict, now: float | None 
         override = overrides.get(eid, {})
         room = str(override.get("room") or room)
         eligible = is_default_eligible(metric, reason)
+        nonphysical = reason == NONPHYSICAL_REASON
         # A generic outdoor sensor can have an indoor-looking entity ID.
         # Check HA Area names as well as entity and friendly names.
         room_words = {word.strip(' -_') for word in room.lower().replace('_', ' ').split()}
@@ -181,6 +215,8 @@ def discover(hass, overrides: dict[str, dict], options: dict, now: float | None 
         if room == "Unassigned" and not override.get("room"):
             eligible, reason = False, "no assigned HA area; assign a room to include"
         selection = override.get("selection", "auto")
+        if selection == "auto" and eid.startswith("sensor.") and registry_category(hass, eid) in {"diagnostic", "config"}:
+            eligible, reason = False, "diagnostic or configuration entity; not automatically selected"
         if selection == "exclude":
             selected, reason = False, "user excluded"
         elif selection == "include":
@@ -194,6 +230,8 @@ def discover(hass, overrides: dict[str, dict], options: dict, now: float | None 
         # room measurement. Old "include" overrides are safely neutralized.
         if eid.startswith("sensor.") and is_configuration_value(eid, state.name or eid):
             eligible, selected, reason = False, False, CONFIGURATION_REASON
+        elif nonphysical:
+            eligible, selected, reason = False, False, NONPHYSICAL_REASON
         elif metric == "voc_other":
             selected = False
             if selection == "include":

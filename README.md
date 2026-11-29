@@ -1,5 +1,9 @@
 # House Climate Monitor
 
+## v0.1.8 — measurement semantics compatibility
+
+Hard-exclude derived temperature differences, deficits, spreads, offset history, aggregate references and explicit nonphysical measurement metadata, even if manually included. Diagnostic/configuration registry entities are not automatically selected. Existing false incidents and pending notifications retire without fake recovery. Physical ambient readings remain eligible. Offline tests cover the reported false alert and retirement; live verification is still required.
+
 [![Validate](https://github.com/girtsn/ha-house-climate-monitor/actions/workflows/validate.yaml/badge.svg)](https://github.com/girtsn/ha-house-climate-monitor/actions/workflows/validate.yaml)
 
 A local Home Assistant custom integration to group existing environmental measurements by indoor room, send **real** incident/recovery emails and show events, sensor selections and recorded trends in one sidebar dashboard. Reusable in other homes: **no household sensor IDs or private readings in source code**.

@@ -189,6 +189,8 @@ class ConfigurationLimitDiscoveryTests(unittest.TestCase):
         ]
         hass = SimpleNamespace(states=SimpleNamespace(async_all=lambda: states))
         original = discovery.room_for
+        original_category = discovery.registry_category
+        discovery.registry_category = lambda h,e: None
         discovery.room_for = lambda h, e: 'Bathroom'
         try:
             found = discovery.discover(
@@ -196,6 +198,32 @@ class ConfigurationLimitDiscoveryTests(unittest.TestCase):
                 {'auto_include': True})
         finally:
             discovery.room_for = original
+            discovery.registry_category = original_category
         by_id = {r.entity_id: r for r in found}
         self.assertFalse(by_id['sensor.x_humidity_static_maximum'].selected)
         self.assertTrue(by_id['sensor.x_humidity'].selected)
+
+class DerivedMeasurementTests(unittest.TestCase):
+    def test_false_low_temperature_alert_sources_rejected_even_when_included(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        cases = [
+            ("temperature_deficit", "0", {}),
+            ("temperature_discrepancy_tado_minus_reference", "-1.63", {}),
+            ("temperature_sensor_spread", "unavailable", {}),
+            ("independent_reference_temperature", "22", {}),
+            ("renamed_sensor", "22", {"feature":"tado_x_household_optimisation"}),
+            ("another_renamed", "0", {"measurement_role":"derived"}),
+            ("temperature_offset_history", "-1", {}),
+            ("real_temperature", "20.37", {}),
+        ]
+        states = [SimpleNamespace(entity_id="sensor."+name, name=name, state=value,
+                  attributes={"device_class":"temperature","unit_of_measurement":"°C",**attrs},
+                  last_reported=datetime.now(timezone.utc)) for name,value,attrs in cases]
+        hass=SimpleNamespace(states=SimpleNamespace(async_all=lambda:states))
+        with patch.object(discovery,"room_for",return_value="Bedroom"), patch.object(discovery,"registry_category",return_value=None):
+            found=discovery.discover(hass,{s.entity_id:{"selection":"include"} for s in states[:-1]}, {})
+        self.assertEqual([r.entity_id for r in found if r.selected],["sensor.real_temperature"])
+        engine=rules.IncidentRules()
+        self.assertEqual(engine.evaluate(found,{},1000),[])
+        self.assertEqual(engine.evaluate(found,{},2000),[])

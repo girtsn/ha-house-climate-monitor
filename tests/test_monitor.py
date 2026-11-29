@@ -160,3 +160,24 @@ class LegacyHumidityAlertMigrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state['implicated'], [self.live])
         self.assertEqual(state['peak'], 74)
         self.assertFalse(any(x['kind'] == 'recovery' for x in self.mon.history))
+
+class DerivedAlertRetirementTests(LegacyHumidityAlertMigrationTests):
+    async def test_false_temperature_incident_is_retired(self):
+        from climatestub.discovery import Reading, NONPHYSICAL_REASON
+        room="Bedroom"; bad="sensor.temperature_deficit"; good="sensor.room_temperature"
+        key=room+"|temp_low"
+        state=self.mon.rules._state(key)
+        state.update(active=True,level="warning",implicated=[bad],peak=0,
+                     since=datetime.now(timezone.utc).isoformat(),last_reason="false deficit")
+        self.mon.overrides[bad]={"selection":"include"}
+        self.mon.queue=[{"event":{"id":"false","kind":"alert","key":key,"implicated":[bad],
+                                  "readings":[{"entity_id":bad}]},"attempts":0,"next_retry":0}]
+        await self._refresh_with([
+            Reading(bad,bad,room,"temperature",0,"°C",True,self.now,False,NONPHYSICAL_REASON,False,"sensor"),
+            Reading(good,good,room,"temperature",22,"°C",True,self.now,True,"ambient temperature",True,"sensor"),
+        ])
+        self.assertFalse(state["active"])
+        self.assertFalse(self.mon.queue)
+        self.assertFalse(self.services.calls)
+        self.assertEqual(self.mon.overrides[bad]["selection"],"auto")
+        self.assertFalse(any(e["kind"]=="recovery" for e in self.mon.history))
