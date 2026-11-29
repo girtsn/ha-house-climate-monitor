@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (DOMAIN, DEFAULTS, STORAGE_KEY, HISTORY_KEY, STORAGE_VERSION,
                     MAX_HISTORY, HISTORY_DAYS)
-from .discovery import discover, CONFIGURATION_REASON
+from .discovery import discover, CONFIGURATION_REASON, NONPHYSICAL_REASON
 from .rules import IncidentRules
 
 _LOGGER = logging.getLogger(__name__)
@@ -161,11 +161,11 @@ class ClimateMonitor:
         """
         excluded = {r.entity_id: r for r in self.readings if not r.selected}
         for eid, r in excluded.items():
-            if r.reason == CONFIGURATION_REASON and self.overrides.get(eid, {}).get("selection") == "include":
+            if r.reason in {CONFIGURATION_REASON, NONPHYSICAL_REASON} and self.overrides.get(eid, {}).get("selection") == "include":
                 self.overrides[eid]["selection"] = "auto"
                 self.record({
                     "kind": "source_excluded", "when": datetime.fromtimestamp(now, timezone.utc).isoformat(),
-                    "key": eid, "reason": f"Old include override neutralized: {CONFIGURATION_REASON}",
+                    "key": eid, "reason": f"Old include override neutralized: {r.reason}",
                 })
             for event in self.rules.retire_source(
                 eid, now, f"Monitoring source excluded: {r.reason}"
@@ -178,6 +178,10 @@ class ClimateMonitor:
             event = item.get("event", {})
             ids = set(event.get("implicated") or [])
             blocked = ids & excluded.keys()
+            event["readings"] = [row for row in event.get("readings", [])
+                                 if row.get("entity_id") not in excluded]
+            if isinstance(event.get("source_evidence"), dict):
+                event["source_evidence"] = {eid: data for eid, data in event["source_evidence"].items() if eid not in excluded}
             if not blocked:
                 retained.append(item)
                 continue
