@@ -231,6 +231,37 @@ class HouseClimateMonitorPanel extends HTMLElement {
  async _setSource(id,selection,room){try{await this._hass.callWS({type:'house_climate_monitor/source',entity_id:id,selection,...(room?{room}:{})});await this._load();}
   catch(e){alert('Could not save sensor setting: '+(e.message||e));}}
  _changeRange(){this._range=this._customDates||getRange(this._mode,new Date(),this._offset,this._hass);this._graph=null;this._render();this._load();if(METRIC[this._tab])this._loadGraph();}
+  async _downloadJson(){
+    if(this._exportBusy||!this._hass?.callWS||!this._range)return;
+    const range={...this._range},hass=this._hass;this._exportBusy=true;this._exportMessage="Preparing JSON export…";this._render();
+    try{
+      const start=Date.parse(range.start),end=Math.min(Date.parse(range.end),Date.now());
+      if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)throw Error("No elapsed time in selected period.");
+      const observed=new Date(end).toISOString(),zone=hass.config?.time_zone||"UTC";
+      const day=value=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(value));const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+      const filename="house-climate-monitor"+"_"+day(start)+"_to_"+day(Date.parse(range.end)-1)+".json";
+      const base={schema_version:1,integration:"house_climate_monitor",integration_version:version,exported_at:new Date().toISOString(),timezone:zone,period:{start:range.start,end_exclusive:range.end,observed_end_exclusive:observed}};
+      const status=await hass.callWS({type:"house_climate_monitor/status",start_time:range.start,end_time:range.end});
+      const sources=(status.sources||[]).filter(s=>s.selected);
+      const entities=sources.map(({entity_id,name,room,metric,unit,source})=>({entity_id,name,room,metric,unit,source}));
+      const ids=[...new Set(entities.filter(e=>e.entity_id.startsWith("sensor.")&&hass.states[e.entity_id]?.attributes?.state_class==="measurement").map(e=>e.entity_id))];
+      const rawIds=end-start<=7*86400000?[...new Set(entities.filter(e=>e.entity_id.startsWith("sensor.")||e.entity_id.startsWith("binary_sensor.")).map(e=>e.entity_id))]:[];
+      const days=(end-start)/86400000,period=days<=30?"hour":days<=95?"day":days<=400?"week":"month";
+      const [stats,raw]=await Promise.allSettled([ids.length?hass.callWS({type:"recorder/statistics_during_period",start_time:range.start,end_time:observed,statistic_ids:ids,period,types:["mean","min","max"]}):Promise.resolve({}),rawIds.length?hass.callWS({type:"history/history_during_period",start_time:range.start,end_time:observed,entity_ids:rawIds,include_start_time_state:true,significant_changes_only:false,minimal_response:true,no_attributes:true}):Promise.resolve({})]);
+      const statistics=stats.status==="fulfilled"?stats.value||{}:{};
+      const events=(status.events||[]).filter(e=>Date.parse(e.when)>=start&&Date.parse(e.when)<end);
+      const payload={period:{...base.period,resolution:period},entities,statistics,events,raw_history:raw.status==="fulfilled"?raw.value||{}:{},current_state:{sources,active_incidents:status.incidents,overrides:status.overrides,email:{pending:status.email?.pending,last_accepted:status.email?.last_accepted}},configuration:Object.fromEntries(Object.entries(status.options||{}).filter(([k,v])=>typeof v==="number"||typeof v==="boolean")),coverage:{incident_retention_days:90,event_limit:5000,events_returned:events.length,statistic_rows:Object.fromEntries(ids.map(id=>[id,statistics[id]?.length||0])),statistics_status:stats.status,raw_history_status:rawIds.length?raw.status:"not_requested",raw_history_requested:rawIds},limitations:["Climate current_temperature attribute sources are included as current readings but not reconstructed as independent historical sensors.","Raw history limited to seven-day selections and Recorder retention; incident retention is bounded. Current configuration and source selection may differ from historical configuration."]};
+      // Omit notification transport details and obvious private identifiers.
+      const json=JSON.stringify({...base,...payload},(key,value)=>{
+        if(/^(?:password|token|access_token|refresh_token|api_key|local_key|authorization|latitude|longitude|ip|host|mac|last_error|error|last_target|notification_target|recipient|notify_entity|email_address)$/i.test(key))return undefined;
+        return typeof value==="string"?value.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,"[redacted IP]").replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,"[redacted email]"):value;
+      },2);
+      const url=URL.createObjectURL(new Blob([json],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);
+      try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      this._exportMessage="Download started: "+filename;
+    }catch(e){this._exportMessage="Export failed: "+String(e?.message||e);}
+    finally{this._exportBusy=false;this._render();}
+  }
  async _loadGraph(){if(!this._hass?.callWS||!this._data)return;
   const metric=METRIC[this._tab];if(!metric)return;
   let selected=this._sources().filter(x=>x.selected&&x.metric===metric&&x.room===this._room);
@@ -302,7 +333,7 @@ class HouseClimateMonitorPanel extends HTMLElement {
  _override(id){return this._overrides?.[id]||'';}
  _rangeControls(){return `<div class="toolbar"><b>Period:</b><select data-role="period">${[['today','Today'],['yesterday','Yesterday'],['week','This week'],['month','This month'],['year','This year'],['48h','Last 48 hours'],['7d','Last 7 days'],['30d','Last 30 days'],['90d','Last 90 days'],['365d','Last 365 days'],['3y','Last 3 years'],['custom','Custom dates']].map(([id,name])=>`<option value="${id}" ${id===this._mode?'selected':''}>${name}</option>`).join('')}</select>
   <button data-move="-1" title="Previous period">◀</button><button data-move="1" title="Next period">▶</button>${this._mode==='custom'?`<input type="date" data-role="from" value="${(this._customDates?.start?cmInputDate(this._customDates.start,this._hass):'')}"><input type="date" data-role="to" value="${(this._customDates?.end?cmInputDate(Date.parse(this._customDates.end)-1,this._hass):'')}"><button data-role="apply">Apply</button><small class="sub">Leave the end date blank to select one day.</small>`:''}
-  <span class="sub">${esc(cmDayLabel(this._range.start,this._hass))} – ${esc(cmDayLabel(Date.parse(this._range.end)-1,this._hass))}</span></div>`;}
+  <span class="sub">${esc(cmDayLabel(this._range.start,this._hass))} – ${esc(cmDayLabel(Date.parse(this._range.end)-1,this._hass))}</span><button data-role="json-export" ${this._exportBusy?'disabled':''}>${this._exportBusy?'Preparing JSON export…':'Download JSON'}</button><span class="sub" role="status">${esc(this._exportMessage||'')}</span></div>`;}
  _render(){const root=this.shadowRoot;
   if(!this._data){root.innerHTML='<style>'+CSS+'</style><div class="shell">Loading Climate Monitor... '+esc(this._error)+'</div>';return;}
   const other=this._tab==='Overview'?this._tabOverview():METRIC[this._tab]?this._tabMetric():this._tab==='Incidents'?this._tabIncidents():this._tabSensors();
@@ -320,6 +351,7 @@ class HouseClimateMonitorPanel extends HTMLElement {
     catch(error){alert(error.message||String(error));}
   });
   root.querySelector('[data-role=refresh]')?.addEventListener('click',()=>this._load());
+  root.querySelector('[data-role=json-export]')?.addEventListener('click',()=>this._downloadJson());
   root.querySelector('[data-role=test-email]')?.addEventListener('click',()=>this._testEmail());
   root.querySelector('[data-role=drawer]')?.addEventListener('click',()=>this.dispatchEvent(new Event('hass-toggle-menu',{bubbles:true,composed:true})));
   root.querySelector('[data-role=room]')?.addEventListener('change',e=>{this._room=e.target.value;this._graph=null;this._render();this._loadGraph();});
