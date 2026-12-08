@@ -1,49 +1,48 @@
 name: Publish validated House Climate Monitor release
-
 on:
   workflow_run:
-    workflows: ["Validate"]
+    workflows: ['Validate']
     types: [completed]
     branches: [main]
-
 permissions:
-  contents: write
-
+  contents: read
+concurrency:
+  group: validated-integration-publication
+  cancel-in-progress: false
 jobs:
   publish:
     if: >-
       ${{ github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' &&
           github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Check out the validated commit
+      - name: Check out exact validated source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Publish actual GitHub Release (not a branch or tag alone)
+      - name: Verify release safeguard regressions
+        run: python3 -m unittest discover -s .github -p test_release_guard.py -v
+      - name: Qualify exact current source and immutable version
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 .github/release_guard.py
+      - name: Publish new qualified GitHub Release
+        if: steps.guard.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
-        shell: bash
+          RELEASE_TAG: ${{ steps.guard.outputs.tag }}
+          VALIDATED_SHA: ${{ steps.guard.outputs.sha }}
+          RELEASE_NOTES: ${{ steps.guard.outputs.notes }}
         run: |
           set -euo pipefail
-          current_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [[ "$VALIDATED_SHA" != "$current_sha" ]]; then
-            echo "Skipping stale build $VALIDATED_SHA; main is $current_sha"
-            exit 0
-          fi
-          VERSION="$(python3 -c 'import json;print(json.load(open("custom_components/house_climate_monitor/manifest.json"))["version"])')"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $VERSION"; exit 1; }
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release v$VERSION already exists"
-            exit 0
-          fi
-          NOTES="RELEASE_NOTES_$VERSION.md"
-          test -f "$NOTES"
-          gh release create "v$VERSION" \
-            --target "$VALIDATED_SHA" \
-            --title "House Climate Monitor v$VERSION" \
-            --notes-file "$NOTES"
+          gh release create "$RELEASE_TAG" --target "$VALIDATED_SHA" --title "house_climate_monitor $RELEASE_TAG" --notes-file "$RELEASE_NOTES"
+          gh release view "$RELEASE_TAG" --json url,tagName,isDraft,isPrerelease
