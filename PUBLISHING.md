@@ -12,7 +12,7 @@ The file `hacs.json` contains `hide_default_branch: true` so HACS users select t
 
 1. In Home Assistant HACS / Marketplace add `https://github.com/girtsn/ha-house-climate-monitor` as a **custom integration** repository.
 2. Install the newest **published GitHub Release**, then restart Home Assistant.
-3. In **Settings → Devices & Services → Add integration**, select **House Climate Monitor** and choose an existing email-capable `notify.*` entity (such as `notify.email_family`).
+3. In **Settings → Devices & Services → Add integration**, select **House Climate Monitor** and choose an existing email-capable `notify.*` entity (such as `notify.synthetic_email`).
 4. Use the automatically registered **Climate Monitor** sidebar dashboard to review discovered sensors, exclude irrelevant entities and assign rooms to unmapped sources. Use **Send test email** on the Overview tab and confirm actual delivery to the mailbox.
 5. Adjust thresholds, persistence periods and recipient via **Configure** in Devices & Services. When confirmed operational, disable the overlapping old environmental *email* automations to prevent duplicate messages. Keep smoke/CO/gas safety alarms and separate diagnostic integrations enabled.
 

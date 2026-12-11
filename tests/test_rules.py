@@ -87,7 +87,7 @@ class RuleTests(unittest.TestCase):
 
     def test_classification_and_no_miscompare_voc(self):
         c=discovery.classify
-        self.assertEqual(c('sensor.1fl_vent_waves_voc','Renson raw',{})[0],'voc_other')
+        self.assertEqual(c('sensor.sample_b_vent_waves_voc','Renson raw',{})[0],'voc_other')
         self.assertEqual(c('sensor.vindstyrka_voc_index','VOC',{})[0],'voc_index')
         self.assertIn('non-ambient',c('sensor.disk_temperature','NAS drive temperature',{'device_class':'temperature','unit_of_measurement':'°C'})[1])
         self.assertEqual(c('sensor.pm2_5','PM',{'device_class':'pm25','unit_of_measurement':'µg/m³'})[0],'pm25')
@@ -159,9 +159,9 @@ class VOCEvidenceTests(unittest.TestCase):
 class ConfigurationLimitDiscoveryTests(unittest.TestCase):
     def test_renson_humidity_bounds_are_not_measurements(self):
         cases = [
-            ('sensor.1fl_bathroom_1fl_vent_waves_humidity_static_maximum', '1fl-vent-waves Humidity static maximum'),
-            ('sensor.1fl_bathroom_1fl_vent_waves_humidity_static_minimum', '1fl-vent-waves Humidity static minimum'),
-            ('sensor.2fl_bathroom_2fl_vent_waves_humidity_dynamic_minimum', '2fl-vent-waves Humidity dynamic minimum'),
+            ('sensor.sample_b_bathroom_sample_b_vent_waves_humidity_static_maximum', 'sample_b-vent-waves Humidity static maximum'),
+            ('sensor.sample_b_bathroom_sample_b_vent_waves_humidity_static_minimum', 'sample_b-vent-waves Humidity static minimum'),
+            ('sensor.sample_c_bathroom_sample_c_vent_waves_humidity_dynamic_minimum', 'sample_c-vent-waves Humidity dynamic minimum'),
             ('sensor.generic_humidity_max', 'Bedroom humidity max'),
         ]
         for entity, name in cases:
@@ -170,7 +170,7 @@ class ConfigurationLimitDiscoveryTests(unittest.TestCase):
                 self.assertEqual(metric, 'humidity')
                 self.assertEqual(reason, discovery.CONFIGURATION_REASON)
                 self.assertFalse(discovery.is_default_eligible(metric, reason))
-        metric, reason = discovery.classify('sensor.2fl_vent_waves_humidity', '2fl-vent-waves Humidity',
+        metric, reason = discovery.classify('sensor.sample_c_vent_waves_humidity', 'sample_c-vent-waves Humidity',
                                              {'device_class': 'humidity', 'unit_of_measurement': '%'})
         self.assertEqual(metric, 'humidity')
         self.assertTrue(discovery.is_default_eligible(metric, reason))

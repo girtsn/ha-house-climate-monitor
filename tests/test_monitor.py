@@ -41,14 +41,14 @@ class FakeServices:
 
 
 class FakeStates:
-    def get(self,entity):return object() if entity=='notify.email_family' else None
+    def get(self,entity):return object() if entity=='notify.synthetic_email' else None
 
 
 class NotificationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.services=FakeServices()
         hass=SimpleNamespace(services=self.services,states=FakeStates())
-        entry=SimpleNamespace(data={},options={},version=1)
+        entry=SimpleNamespace(data={"notify_entity":"notify.synthetic_email"},options={},version=1)
         self.mon=monitor.ClimateMonitor(hass,entry)
         self.now=monitor.ts()
         self.event={"id":"r1","kind":"alert","key":"Kitchen|temp_low","room":"Kitchen",
@@ -63,7 +63,7 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.services.calls),1)
         d,service,data,target,blocking=self.services.calls[0]
         self.assertEqual((d,service),('notify','send_message'))
-        self.assertEqual(target,{'entity_id':'notify.email_family'})
+        self.assertEqual(target,{'entity_id':'notify.synthetic_email'})
         self.assertIn('Kitchen',data['title'])
         self.assertIn('16.70',data['message'])
         self.assertFalse(self.mon.queue)
@@ -104,10 +104,10 @@ class LegacyHumidityAlertMigrationTests(unittest.IsolatedAsyncioTestCase):
         hass = SimpleNamespace(services=self.services, states=FakeStates())
         self.mon = monitor.ClimateMonitor(hass, SimpleNamespace(data={}, options={}, version=1))
         self.now = monitor.ts()
-        self.room = '2fl bathroom'
-        self.bad = ['sensor.2fl_bathroom_2fl_vent_waves_humidity_static_maximum',
-                    'sensor.2fl_bathroom_2fl_vent_waves_humidity_static_minimum']
-        self.live = 'sensor.2fl_vent_waves_humidity'
+        self.room = 'sample_c bathroom'
+        self.bad = ['sensor.sample_c_bathroom_sample_c_vent_waves_humidity_static_maximum',
+                    'sensor.sample_c_bathroom_sample_c_vent_waves_humidity_static_minimum']
+        self.live = 'sensor.sample_c_vent_waves_humidity'
 
     def _readings(self, live_value=54):
         from climatestub.discovery import Reading, CONFIGURATION_REASON

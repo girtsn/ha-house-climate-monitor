@@ -7,7 +7,7 @@ HISTORY_KEY = "house_climate_monitor_history"
 STORAGE_VERSION = 1
 
 DEFAULTS = {
-    "notify_entity": "notify.email_family",
+    "notify_entity": "",
     "subject_prefix": "[HASS Climate]",
     "notifications_enabled": True,
     "auto_include": True,
