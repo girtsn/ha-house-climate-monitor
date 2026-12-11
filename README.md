@@ -1,3 +1,7 @@
+## v0.1.10 • Configuration privacy
+
+New setups require an explicit notification recipient. Saved configuration entries and options are preserved.
+
 # House Climate Monitor
 
 ## v0.1.8 — measurement semantics compatibility
@@ -17,7 +21,7 @@ A local Home Assistant custom integration to group existing environmental measur
 1. Open HACS or Marketplace in Home Assistant; add `https://github.com/girtsn/ha-house-climate-monitor` as a **custom Integration repository**.
 2. Install the latest **published release `v0.1.0` or later**. Branch installs are intentionally hidden in `hacs.json`.
 3. Restart Home Assistant and navigate to **Settings → Devices & services → Add integration → House Climate Monitor**.
-4. Select a working `notify.*` entity (for example `notify.email_family`), verify real notifications are enabled and review auto-include.
+4. Select a working `notify.*` entity (for example `notify.synthetic_email`), verify real notifications are enabled and review auto-include.
 5. Open **Climate Monitor** in the sidebar, then **Sensors** to inspect source selection and area assignments.
 6. Check the correct recipient by causing a safe test incident using a dedicated synthetic test sensor; **do not deliberately create smoke, combustion, dangerous heating or poor air conditions**.
 7. In the **Overview** tab, click **Send test email** and verify the message arrives in your mailbox. After confirming actual email receipt and sensor grouping, disable overlapping older temperature/humidity/PM2.5/VOC notification automations. Keep independent safety, Vaillant and device-availability automations.

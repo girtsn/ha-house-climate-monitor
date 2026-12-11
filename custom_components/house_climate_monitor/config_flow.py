@@ -37,11 +37,9 @@ class HouseClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="user", data_schema=self._schema())
 
     def _schema(self):
-        available = [s.entity_id for s in self.hass.states.async_all("notify")]
-        preferred = next((x for x in ("notify.email_family", "notify.email_girts") if x in available), None)
-        preferred = preferred or (available[0] if available else DEFAULTS["notify_entity"])
+        # Request an explicit recipient. Never guess which account should receive alerts.
         return vol.Schema({
-            vol.Required("notify_entity", default=preferred): _notify_selector(),
+            vol.Required("notify_entity"): _notify_selector(),
             vol.Required("notifications_enabled", default=True): selector.BooleanSelector(),
             vol.Required("auto_include", default=True): selector.BooleanSelector(),
         })

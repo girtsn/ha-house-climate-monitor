@@ -16,6 +16,14 @@ ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "house_climat
 
 
 class OptionsFlowRegressionTests(unittest.TestCase):
+    def test_new_entry_demands_explicit_recipient(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text())
+        schema = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_schema")
+        recipient = next(c for c in ast.walk(schema) if isinstance(c, ast.Call) and c.args
+                         and getattr(c.args[0], "value", None) == "notify_entity")
+        self.assertEqual(recipient.func.attr, "Required")
+        self.assertFalse(any(k.arg == "default" for k in recipient.keywords))
+
     def test_one_reload_mechanism_only(self):
         setup = (ROOT / "__init__.py").read_text(encoding="utf-8")
         flow = (ROOT / "config_flow.py").read_text(encoding="utf-8")
@@ -40,7 +48,7 @@ class OptionsFlowRegressionTests(unittest.TestCase):
         exec(compile(module, "config_flow.py", "exec"), namespace)
         class FakeOptions:
             config_entry = SimpleNamespace(options={
-                "notify_entity": "notify.email_family",
+                "notify_entity": "notify.synthetic_email",
                 "humidity_high": 70,
                 "temp_low_c": 17.5,
             })
@@ -56,7 +64,7 @@ class OptionsFlowRegressionTests(unittest.TestCase):
         self.assertEqual(result["data"]["temp_low_c"], 17.0)
         self.assertEqual(result["data"]["temp_recovery_c"], 17.5)
         self.assertEqual(result["data"]["humidity_high"], 70)
-        self.assertEqual(result["data"]["notify_entity"], "notify.email_family")
+        self.assertEqual(result["data"]["notify_entity"], "notify.synthetic_email")
 
     def test_all_options_sections_use_common_save_flow(self):
         src = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
